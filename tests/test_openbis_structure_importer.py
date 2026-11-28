@@ -161,6 +161,9 @@ def test_cdxml_editor_reviews_source_before_storing_and_invalidates_on_change():
             assert src.read() == drawing
         meta = node.base.attributes.get("openbis_cdxml")
         assert meta["origin"] == node.base.extras.get("eln")
+        assert meta["origin"]["structure_fingerprint"] == structure_fingerprint(
+            node.get_ase()
+        )
         assert meta["origin"]["sample_uuid"] == "mol-1"
         assert meta["origin"]["dataset_uuid"] == "attachment-1"
         assert meta["origin"]["source_sha256"] == hashlib.sha256(drawing).hexdigest()

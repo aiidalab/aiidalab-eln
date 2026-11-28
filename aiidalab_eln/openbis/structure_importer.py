@@ -679,8 +679,12 @@ class OpenbisStructureImporterWidget(ipw.VBox):
             self.structure = None
             return
         origin, content = self._cdxml_attachment
-        origin = dict(origin, structure_fingerprint=structure_fingerprint(atoms))
         node = orm.StructureData(ase=atoms)
+        # Fingerprint the same precision that AiiDA persists on Store.
+        node.backend_entity.clean_values()
+        origin = dict(
+            origin, structure_fingerprint=structure_fingerprint(node.get_ase())
+        )
         node.base.repository.put_object_from_bytes(content, "source.cdxml")
         node.base.attributes.set(
             "openbis_cdxml",
