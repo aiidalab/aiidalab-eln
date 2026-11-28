@@ -126,10 +126,53 @@ def test_molecule_offers_only_available_representations():
 
     labels = [label for label, _ in widget.source.options]
     assert labels == [
-        "Planar CDXML - 1001.cdxml",
+        "CDXML drawing - 1001.cdxml",
         "Stored geometry - 1001.xyz",
         "3D geometry generated from SMILES",
     ]
+
+
+@pytest.mark.usefixtures("aiida_profile_clean")
+def test_cdxml_editor_reviews_source_before_storing_and_invalidates_on_change():
+    import hashlib
+
+    drawing = (Path(__file__).parent / "crowded-biaryl.cdxml").read_bytes()
+    dataset = FakeDataset("attachment-1", {"biaryl.cdxml": drawing})
+    molecule = FakeObject("mol-1", "MOLECULE", {"smiles": "C"}, [dataset])
+    widget = OpenbisStructureImporterWidget(session=FakeSession([molecule]))
+    widget.mode.value = "MOLECULE"
+    widget._search()
+    widget.load_button.click()
+    editor = widget.cdxml_editor
+    assert widget.structure is None
+    assert bytes(editor.png_preview.value).startswith(b"\x89PNG")
+    assert editor.use_clever_hydrogenation.value
+    editor.resolve_steric_collisions.value = True
+    heights = []
+    for mode in ("steric", "minimal"):
+        editor.steric_mode.value = mode
+        assert widget.structure is None
+        editor.create_button.click()
+        node = widget.structure
+        assert not node.is_stored
+        node.store()
+        assert node.get_formula() == "C14H14"
+        with node.base.repository.open("source.cdxml", "rb") as src:
+            assert src.read() == drawing
+        meta = node.base.attributes.get("openbis_cdxml")
+        assert meta["origin"] == node.base.extras.get("eln")
+        assert meta["origin"]["sample_uuid"] == "mol-1"
+        assert meta["origin"]["dataset_uuid"] == "attachment-1"
+        assert meta["origin"]["source_sha256"] == hashlib.sha256(drawing).hexdigest()
+        assert meta["generation"]["steric_mode"] == mode
+        assert meta["generation"]["implicit_hydrogens_included"]
+        assert len(meta["source"]["bonds"]) == 15
+        heights.append(node.get_ase().positions[:14, 2].max())
+    assert heights[0] != heights[1]
+    widget.source.value = "__smiles__"
+    assert widget.structure is None and not widget.cdxml_panel.children
+    editor.create_button.click()
+    assert widget.structure is None
 
 
 @pytest.mark.usefixtures("aiida_profile_clean")
