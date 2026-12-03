@@ -57,7 +57,9 @@ def test_eln_export_widget(aiida_profile, mock_eln_config):
     assert widget.node is None
 
     structure = orm.StructureData()
-    structure.base.extras.set("eln", {"sample_uuid": "12345abcde", "file_name": "file.xyz"})
+    structure.base.extras.set(
+        "eln", {"sample_uuid": "12345abcde", "file_name": "file.xyz"}
+    )
     widget.node = structure
     assert widget.eln.sample_uuid_widget.value == "12345abcde"
     assert widget.eln.file_name_widget.value == "file.xyz"
