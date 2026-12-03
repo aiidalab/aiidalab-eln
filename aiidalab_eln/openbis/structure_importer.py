@@ -8,6 +8,7 @@ import json
 import re
 import tempfile
 from collections.abc import Iterable, Mapping
+from datetime import datetime, timezone
 from pathlib import Path
 
 import ase
@@ -201,13 +202,6 @@ def _read_structure_file(filename: str, content: bytes) -> ase.Atoms:
     return _ensure_auxiliary_cell(structure)
 
 
-def _read_cdxml(content: bytes) -> ase.Atoms:
-    atoms = CdxmlUploadWidget.cdxml_to_ase_from_string(content.decode("utf-8"))
-    _, atoms = CdxmlUploadWidget.add_hydrogen_atoms(atoms)
-    atoms.pbc = False
-    return _ensure_auxiliary_cell(atoms, vacuum=15.0)
-
-
 def _dataset_files(openbis_object) -> tuple[tuple[object, str], ...]:
     files = []
     for dataset in list(openbis_object.get_datasets() or []):
@@ -387,6 +381,9 @@ class OpenbisStructureImporterWidget(ipw.VBox):
         self._path_to_root = path_to_root
         self._objects = {}
         self._sources = {}
+        self.cdxml_editor = None
+        self._cdxml_attachment = None
+        self.cdxml_panel = ipw.VBox()
 
         self.mode = ipw.ToggleButtons(
             options=[
@@ -460,6 +457,7 @@ class OpenbisStructureImporterWidget(ipw.VBox):
                 self.results,
                 self.source,
                 self.load_button,
+                self.cdxml_panel,
                 self.status,
             ],
             **kwargs,
@@ -613,7 +611,7 @@ class OpenbisStructureImporterWidget(ipw.VBox):
                 source_id = f"{_permid(dataset)}::{filename}"
                 self._sources[source_id] = (kind, dataset, filename)
                 label = (
-                    f"Planar CDXML - {Path(filename).name}"
+                    f"CDXML drawing - {Path(filename).name}"
                     if kind == "cdxml"
                     else f"Stored geometry - {Path(filename).name}"
                 )
@@ -634,7 +632,71 @@ class OpenbisStructureImporterWidget(ipw.VBox):
             )
 
     def _source_changed(self, _change=None):
+        if self._cdxml_attachment is not None:
+            self._cdxml_attachment = None
+            self.cdxml_panel.children = ()
+            self.structure = None
+            self.status.value = ""
         self.load_button.disabled = not bool(self.source.value)
+
+    def _open_cdxml(self, openbis_object, dataset, filename):
+        self._cdxml_attachment = None
+        self.structure = None
+        self.cdxml_panel.children = ()
+        content = _download_dataset_file(dataset, filename)
+        origin = self._origin(openbis_object, "cdxml", dataset, filename)
+        origin["source_sha256"] = hashlib.sha256(content).hexdigest()
+        if self.cdxml_editor is None:
+            self.cdxml_editor = CdxmlUploadWidget()
+            self.cdxml_editor.file_upload.layout.display = "none"
+            self.cdxml_editor.observe(self._cdxml_model_changed, names="structure")
+        upload = self.cdxml_editor.file_upload
+        name = Path(filename).name
+        # FileUpload exposes a mapping in ipywidgets 7 and a tuple in 8.
+        if isinstance(upload.value, dict):
+            upload.value = {}
+            upload.value = {name: {"content": content}}
+        else:
+            upload.value = ()
+            upload.value = (
+                dict(
+                    name=name,
+                    type="application/xml",
+                    size=len(content),
+                    content=memoryview(content),
+                    last_modified=datetime.now(timezone.utc),
+                ),
+            )
+        self._cdxml_attachment = (origin, content)
+        self.cdxml_panel.children = (self.cdxml_editor,)
+        self.status.value = "Review the drawing and choose Create model."
+
+    def _cdxml_model_changed(self, change):
+        if self._cdxml_attachment is None:
+            return
+        atoms = change["new"]
+        if atoms is None:
+            self.structure = None
+            return
+        origin, content = self._cdxml_attachment
+        node = orm.StructureData(ase=atoms)
+        # Fingerprint the same precision that AiiDA persists on Store.
+        node.backend_entity.clean_values()
+        origin = dict(
+            origin, structure_fingerprint=structure_fingerprint(node.get_ase())
+        )
+        node.base.repository.put_object_from_bytes(content, "source.cdxml")
+        node.base.attributes.set(
+            "openbis_cdxml",
+            {
+                "origin": origin,
+                "source": atoms.info["cdxml_source"],
+                "generation": atoms.info["cdxml_generation"],
+                "selected_fragment": self.cdxml_editor.structure_selector.value,
+            },
+        )
+        node.base.extras.set(ELN_ORIGIN_EXTRA, origin)
+        self.structure = node
 
     def _origin(self, openbis_object, representation: str, dataset=None, filename=None):
         origin = {
@@ -664,11 +726,7 @@ class OpenbisStructureImporterWidget(ipw.VBox):
                 raise ValueError(generator.output.value or "Could not generate SMILES.")
         else:
             content = _download_dataset_file(dataset, filename)
-            atoms = (
-                _read_cdxml(content)
-                if source_kind == "cdxml"
-                else _read_structure_file(filename, content)
-            )
+            atoms = _read_structure_file(filename, content)
 
         origin = self._origin(
             openbis_object, source_kind, dataset=dataset, filename=filename
@@ -704,6 +762,9 @@ class OpenbisStructureImporterWidget(ipw.VBox):
         try:
             openbis_object = self._objects[identifier]
             source_kind, dataset, filename = self._sources[source_id]
+            if source_kind == "cdxml":
+                self._open_cdxml(openbis_object, dataset, filename)
+                return
             if self.mode.value == _ATOMISTIC_MODEL:
                 if source_kind == "aiida":
                     structure_uuid = str(_props(openbis_object)["wfms_uuid"])
