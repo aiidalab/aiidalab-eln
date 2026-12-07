@@ -16,9 +16,11 @@ The ELN and integration can be tested via the [public deployment of the ELN](c6h
 `OpenbisStructureImporterWidget` searches openBIS `ATOMISTIC_MODEL` and
 `MOLECULE` objects and provides structures to `StructureManagerWidget`. It can
 reuse an existing local AiiDA `StructureData`, selectively restore one structure
-from a linked `.aiida` archive, read a stored structure file, generate a planar
-structure from CDXML, or generate a 3D structure from SMILES. Connections and
-queries are started only when the user presses **Search**.
+from a linked `.aiida` archive, read a stored structure file, review a CDXML drawing before generating coordinates, or generate a 3D structure
+from SMILES. The CDXML geometry editor requires Python 3.12 or newer and
+`aiidalab-widgets-empa>=0.3.0`. Older Python environments can continue using
+the other ELN integrations. Connections and queries start when the user presses
+**Search**.
 
 Imported structures carry their openBIS identity in the standard AiiDA `eln`
 extra so downstream workflows can preserve and export the relationship.
