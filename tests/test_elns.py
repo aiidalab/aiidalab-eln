@@ -42,8 +42,9 @@ def test_eln_import_widget():
     assert widget.node is None
 
 
-def test_eln_export_widget(structure_data_object, mock_eln_config):
+def test_eln_export_widget(aiida_profile, mock_eln_config):
     """Test the ElnExportWidget."""
+    from aiida import orm
 
     # At the moment, we do a very minimal test of the widget, because it requires a running ELN instance.
     # TODO: add a mock ELN instance.
@@ -55,7 +56,11 @@ def test_eln_export_widget(structure_data_object, mock_eln_config):
     widget = elns.ElnExportWidget()
     assert widget.node is None
 
-    widget.node = structure_data_object
+    structure = orm.StructureData()
+    structure.base.extras.set(
+        "eln", {"sample_uuid": "12345abcde", "file_name": "file.xyz"}
+    )
+    widget.node = structure
     assert widget.eln.sample_uuid_widget.value == "12345abcde"
     assert widget.eln.file_name_widget.value == "file.xyz"
 
