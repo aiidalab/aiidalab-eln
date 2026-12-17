@@ -124,7 +124,7 @@ class OpenbisElnConnector(ElnConnector):
 
     def connect(self):
         """Function to login to openBIS."""
-        self.session = pb.Openbis(self.eln_instance, verify_certificates=False)
+        self.session = pb.Openbis(self.eln_instance, verify_certificates=True)
         try:
             self.session.set_token(self.token)
         except Exception:
